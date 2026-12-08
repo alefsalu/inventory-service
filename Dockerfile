@@ -20,7 +20,7 @@ RUN dotnet publish src/Inventory.Api/Inventory.Api.csproj \
     -o /app/publish \
     --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:9.0-alpine AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine AS runtime
 WORKDIR /app
 
 RUN apk add --no-cache curl icu-libs \
