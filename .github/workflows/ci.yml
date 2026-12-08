@@ -1,0 +1,233 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Repository Guard Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Verify no forbidden or secret files are tracked
+        run: |
+          MATCHES=$(git ls-files | grep -E '^(_PESSOAL/|\.superpowers/|keys/)|\.pem$|(^|/)\.env$' || true)
+          if [ -n "$MATCHES" ]; then
+            echo "::error::Forbidden or secret files detected in git index:"
+            echo "$MATCHES"
+            exit 1
+          fi
+          echo "Guard check passed: no forbidden or secret files tracked."
+
+  lint:
+    name: Code Format & Lint (.NET + Python)
+    needs: guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore .NET dependencies
+        run: dotnet restore InventoryService.sln
+
+      - name: Verify .NET formatting
+        run: dotnet format InventoryService.sln --verify-no-changes
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Ruff
+        run: pip install --no-cache-dir ruff
+
+      - name: Lint and format check Python E2E suite
+        run: |
+          ruff check tests-e2e
+          ruff format --check tests-e2e
+
+  test-dotnet:
+    name: .NET Unit, Architecture & Integration Tests (Coverage >= 80%)
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore .NET dependencies
+        run: dotnet restore InventoryService.sln
+
+      - name: Run unit tests with Coverlet coverage
+        run: |
+          rm -rf TestResults
+          dotnet test tests/Inventory.UnitTests/Inventory.UnitTests.csproj \
+            -c Release \
+            --no-restore \
+            --collect:"XPlat Code Coverage" \
+            --results-directory TestResults
+
+      - name: Enforce >= 80% line coverage on Inventory.Domain and Inventory.Application
+        run: |
+          python3 - <<'EOF'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          files = glob.glob("TestResults/**/coverage.cobertura.xml", recursive=True)
+          if not files:
+              print("::error::No coverage.cobertura.xml report found in TestResults/")
+              sys.exit(1)
+
+          target_packages = {"Inventory.Domain", "Inventory.Application"}
+          found_packages = set()
+          total_lines = 0
+          covered_lines = 0
+
+          root = ET.parse(files[0]).getroot()
+          for pkg in root.findall(".//package"):
+              name = pkg.attrib.get("name", "")
+              if name not in target_packages:
+                  continue
+              found_packages.add(name)
+              pkg_lines = 0
+              pkg_covered = 0
+              for line in pkg.findall(".//classes/class/lines/line"):
+                  pkg_lines += 1
+                  if int(line.attrib.get("hits", "0")) > 0:
+                      pkg_covered += 1
+              pkg_pct = (pkg_covered / pkg_lines * 100.0) if pkg_lines > 0 else 0.0
+              print(f"{name}: {pkg_covered}/{pkg_lines} lines ({pkg_pct:.2f}%)")
+              total_lines += pkg_lines
+              covered_lines += pkg_covered
+
+          missing = target_packages - found_packages
+          if missing:
+              print(f"::error::Missing coverage data for packages: {sorted(missing)}")
+              sys.exit(1)
+
+          combined_pct = (covered_lines / total_lines * 100.0) if total_lines > 0 else 0.0
+          print(f"Combined (Domain + Application): {covered_lines}/{total_lines} lines ({combined_pct:.2f}%)")
+
+          if combined_pct < 80.0:
+              print(f"::error::Line coverage {combined_pct:.2f}% is below required 80.00% threshold.")
+              sys.exit(1)
+          EOF
+
+      - name: Run architecture tests (NetArchTest)
+        run: |
+          dotnet test tests/Inventory.ArchitectureTests/Inventory.ArchitectureTests.csproj \
+            -c Release \
+            --no-restore
+
+      - name: Run integration tests (Testcontainers)
+        run: |
+          dotnet test tests/Inventory.IntegrationTests/Inventory.IntegrationTests.csproj \
+            -c Release \
+            --no-restore
+
+  test-e2e-python:
+    name: Python Black-Box E2E, Concurrency & Contract Suite
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Generate ephemeral RSA 2048 keys
+        run: make keys
+
+      - name: Start full Docker Compose stack
+        run: docker compose up -d --build --wait
+
+      - name: Run Python E2E test suite
+        run: make test-e2e
+
+      - name: Dump API logs on failure
+        if: failure()
+        run: docker compose logs --tail=200 api
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v
+
+  security:
+    name: Trivy Security Scan (Filesystem & Image)
+    needs: [ test-dotnet, test-e2e-python ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Build Docker image for scanning
+        run: docker build -t inventory-service:ci .
+
+      - name: Run Trivy container image vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: 'inventory-service:ci'
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          exit-code: '1'
+
+  build-image:
+    name: Build & Push Container Image (GHCR)
+    needs: security
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/inventory-service:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/inventory-service:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
