@@ -121,10 +121,11 @@ public sealed class OutboxRelayWorker : BackgroundService
                 message.Attempts++;
                 _logger.LogError(
                     ex,
-                    "Failed to publish outbox message {EventId} ({EventType}) on attempt {Attempts}.",
+                    "Failed to publish outbox message {EventId} ({EventType}) on attempt {Attempts}. Stopping batch to preserve order.",
                     message.Id,
                     message.EventType,
                     message.Attempts);
+                break;
             }
         }
 

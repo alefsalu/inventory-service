@@ -99,6 +99,7 @@ public sealed class RabbitMqEventPublisher : IRabbitMqEventPublisher, IDisposabl
             VirtualHost = _options.VirtualHost,
             AutomaticRecoveryEnabled = true,
             NetworkRecoveryInterval = TimeSpan.FromSeconds(5),
+            RequestedConnectionTimeout = TimeSpan.FromSeconds(5),
         };
 
         _connection = factory.CreateConnection("inventory-service-outbox-publisher");
