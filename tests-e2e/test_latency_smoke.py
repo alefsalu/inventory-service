@@ -52,14 +52,22 @@ async def test_mixed_read_write_burst_latency_smoke(client: httpx.AsyncClient) -
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         return resp.status_code, elapsed_ms
 
-    tasks = [timed_read() for _ in range(40)] + [timed_write() for _ in range(10)]
-    results = await asyncio.gather(*tasks)
+    read_tasks = [timed_read() for _ in range(40)]
+    write_tasks = [timed_write() for _ in range(10)]
+    results = await asyncio.gather(*read_tasks, *write_tasks)
 
-    statuses = [status for status, _ in results]
+    read_results = results[:40]
+    write_results = results[40:]
+
+    read_statuses = [status for status, _ in read_results]
+    write_statuses = [status for status, _ in write_results]
     latencies_ms = [elapsed for _, elapsed in results]
 
-    server_errors = [s for s in statuses if s >= 500]
-    assert not server_errors, f"Unexpected 5xx responses during latency smoke: {server_errors}"
+    assert all(s == 200 for s in read_statuses), f"Unexpected read statuses: {read_statuses}"
+    assert all(s in (201, 409) for s in write_statuses), (
+        f"Unexpected write statuses: {write_statuses}"
+    )
+    assert any(s == 201 for s in write_statuses), "Expected at least one successful 201 reservation"
 
     p95_ms = _percentile(latencies_ms, 95.0)
     assert p95_ms < 1500.0, f"p95 latency {p95_ms:.1f}ms exceeded 1500ms budget"

@@ -45,6 +45,7 @@ internal sealed class ReservationConfiguration : IEntityTypeConfiguration<Reserv
             .HasColumnName("status")
             .HasMaxLength(32)
             .HasConversion<string>()
+            .IsConcurrencyToken()
             .IsRequired();
 
         builder.Property(e => e.ExpiresAt)

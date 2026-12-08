@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import httpx
@@ -159,3 +160,28 @@ async def test_idor_prevents_other_user_from_accessing_reservation_while_admin_c
     )
     assert release_admin.status_code == 200
     assert release_admin.json()["status"] == "RELEASED"
+
+
+async def test_rate_limiting_enforces_429_with_retry_after(client: httpx.AsyncClient) -> None:
+    # Fresh user triggers the default 100 req/min Redis rate limiter with 105 concurrent reads.
+    burst_user_token = mint_token(roles=("USER",))
+
+    async def call_list() -> httpx.Response:
+        return await client.get(
+            "/api/v1/items?page=0&size=5", headers=auth_headers(burst_user_token)
+        )
+
+    responses = await asyncio.gather(*(call_list() for _ in range(105)))
+
+    ok_responses = [r for r in responses if r.status_code == 200]
+    limited_responses = [r for r in responses if r.status_code == 429]
+
+    assert len(ok_responses) == 100, f"Expected 100 allowed requests, got {len(ok_responses)}"
+    assert len(limited_responses) == 5, (
+        f"Expected 5 rate-limited requests, got {len(limited_responses)}"
+    )
+
+    sample = limited_responses[0]
+    _assert_problem_details(sample, 429, "RATE_LIMITED")
+    retry_after = int(sample.headers.get("retry-after", "0"))
+    assert retry_after >= 1, f"Expected Retry-After >= 1, got {sample.headers.get('retry-after')}"

@@ -47,8 +47,19 @@ lint:
 
 test-unit:
 	$(DOTNET_RUN) bash -c '\
+		rm -rf /src/TestResults && \
 		dotnet test tests/Inventory.UnitTests/Inventory.UnitTests.csproj -c Release --collect:"XPlat Code Coverage" --results-directory /src/TestResults && \
 		dotnet test tests/Inventory.ArchitectureTests/Inventory.ArchitectureTests.csproj -c Release'
+	@python3 -c 'import glob, sys, xml.etree.ElementTree as ET; \
+		files = glob.glob("TestResults/**/coverage.cobertura.xml", recursive=True); \
+		assert files, "No coverage.cobertura.xml found"; \
+		pkgs = {p.attrib["name"]: p for f in files for p in ET.parse(f).getroot().findall(".//package")}; \
+		targets = ["Inventory.Domain", "Inventory.Application"]; \
+		lines_valid = sum(int(p.attrib.get("lines-valid", 0)) or sum(1 for _ in p.findall(".//line")) for k, p in pkgs.items() if k in targets); \
+		lines_covered = sum(int(p.attrib.get("lines-covered", 0)) or sum(1 for l in p.findall(".//line") if int(l.attrib.get("hits", 0)) > 0) for k, p in pkgs.items() if k in targets); \
+		pct = (lines_covered / lines_valid * 100.0) if lines_valid else 0.0; \
+		print(f"Combined Domain+Application line coverage: {pct:.2f}% ({lines_covered}/{lines_valid})"); \
+		sys.exit(0 if pct >= 80.0 else 1)'
 
 test-integration:
 	docker run --rm \

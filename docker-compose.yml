@@ -47,7 +47,7 @@ services:
     ports:
       - "8083:8080"
     volumes:
-      - ./keys:/app/keys:ro
+      - ./keys/public.pem:/app/keys/public.pem:ro
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ASPNETCORE_URLS: http://+:8080
