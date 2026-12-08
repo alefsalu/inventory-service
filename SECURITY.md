@@ -10,7 +10,7 @@
 
 If you discover a security vulnerability in `inventory-service`, please report it responsibly rather than opening a public issue.
 
-Contact the maintainer via GitHub Security Advisories (preferred) or directly through the maintainer's GitHub profile (`@alef-salu`).
+Contact the maintainer via GitHub Security Advisories (preferred) or directly through the maintainer's GitHub profile (`@alefsalu`).
 
 Please include:
 - A clear description of the vulnerability and its potential impact.

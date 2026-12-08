@@ -1,6 +1,6 @@
 # Inventory Service
 
-[![CI](https://github.com/alef-salu/inventory-service/actions/workflows/ci.yml/badge.svg)](https://github.com/alef-salu/inventory-service/actions/workflows/ci.yml)
+[![CI](https://github.com/alefsalu/inventory-service/actions/workflows/ci.yml/badge.svg)](https://github.com/alefsalu/inventory-service/actions/workflows/ci.yml)
 [![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4.svg)](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB.svg)](https://www.python.org/)
 [![Coverage](https://img.shields.io/badge/coverage-80%25%2B-brightgreen.svg)](.github/workflows/ci.yml)
