@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inventory-service-e2e"
+version = "0.1.0"
+description = "Black-box E2E, concurrency, contract, and latency test suite for inventory-service."
+requires-python = ">=3.11"
+dependencies = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "PyJWT[crypto]>=2.9",
+    "PyYAML>=6.0",
+    "jsonschema>=4.23",
+    "ruff>=0.8",
+]
+
+[tool.setuptools]
+packages = []
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["."]
+addopts = "-v --tb=short"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
