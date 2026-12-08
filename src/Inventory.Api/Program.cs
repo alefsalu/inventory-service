@@ -121,9 +121,9 @@ if (!string.Equals(app.Configuration["Database:InitializeOnStartup"], "false", S
     await dbInitializer.InitializeAsync();
 }
 
-app.UseExceptionHandler();
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseExceptionHandler();
 
 app.UseSwagger();
 if (app.Environment.IsDevelopment())

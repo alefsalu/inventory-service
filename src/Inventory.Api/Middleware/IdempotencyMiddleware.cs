@@ -21,7 +21,7 @@ public sealed class IdempotencyMiddleware
 
     public async Task InvokeAsync(HttpContext context, IIdempotencyStore idempotencyStore)
     {
-        if (!TryMatchIdempotentRoute(context.Request, out var requiresAdmin))
+        if (!TryMatchIdempotentRoute(context.Request, out var requiresAdmin, out var keyRequired))
         {
             await _next(context);
             return;
@@ -41,8 +41,14 @@ public sealed class IdempotencyMiddleware
         }
 
         var rawKey = context.Request.Headers[IdempotencyKeyHeader].FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(rawKey) || !Guid.TryParse(rawKey, out var parsedKey))
+        if (string.IsNullOrWhiteSpace(rawKey))
         {
+            if (!keyRequired)
+            {
+                await _next(context);
+                return;
+            }
+
             await ProblemDetailsWriter.WriteAsync(
                 context,
                 StatusCodes.Status400BadRequest,
@@ -50,6 +56,19 @@ public sealed class IdempotencyMiddleware
                 "Bad Request",
                 "Idempotency-Key header is required and must be a valid UUID.",
                 [new ValidationFieldError(IdempotencyKeyHeader, "Idempotency-Key header is required and must be a valid UUID.")],
+                context.RequestAborted);
+            return;
+        }
+
+        if (!Guid.TryParse(rawKey, out var parsedKey))
+        {
+            await ProblemDetailsWriter.WriteAsync(
+                context,
+                StatusCodes.Status400BadRequest,
+                "VALIDATION_ERROR",
+                "Bad Request",
+                "Idempotency-Key header must be a valid UUID.",
+                [new ValidationFieldError(IdempotencyKeyHeader, "Idempotency-Key header must be a valid UUID.")],
                 context.RequestAborted);
             return;
         }
@@ -108,7 +127,7 @@ public sealed class IdempotencyMiddleware
             await _next(context);
 
             responseBuffer.Position = 0;
-            var responseBody = await ReadStreamAsStringAsync(responseBuffer, context.RequestAborted);
+            var responseBody = await ReadStreamAsStringAsync(responseBuffer, CancellationToken.None);
 
             if (context.Response.StatusCode < StatusCodes.Status500InternalServerError)
             {
@@ -142,9 +161,13 @@ public sealed class IdempotencyMiddleware
         }
     }
 
-    private static bool TryMatchIdempotentRoute(HttpRequest request, out bool requiresAdmin)
+    private static bool TryMatchIdempotentRoute(
+        HttpRequest request,
+        out bool requiresAdmin,
+        out bool keyRequired)
     {
         requiresAdmin = false;
+        keyRequired = true;
 
         if (!HttpMethods.IsPost(request.Method))
         {
@@ -153,6 +176,17 @@ public sealed class IdempotencyMiddleware
 
         var path = (request.Path.Value ?? string.Empty).Trim('/');
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        // POST /api/v1/items (optional Idempotency-Key)
+        if (segments.Length == 3
+            && segments[0].Equals("api", StringComparison.OrdinalIgnoreCase)
+            && segments[1].Equals("v1", StringComparison.OrdinalIgnoreCase)
+            && segments[2].Equals("items", StringComparison.OrdinalIgnoreCase))
+        {
+            requiresAdmin = true;
+            keyRequired = false;
+            return true;
+        }
 
         // POST /api/v1/reservations
         if (segments.Length == 3
