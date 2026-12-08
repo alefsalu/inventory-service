@@ -1,0 +1,35 @@
+# Personal & sensitive files (never commit)
+_PESSOAL/
+.env
+.env.*
+!.env.example
+keys/
+*.pem
+.superpowers/
+
+# .NET build & test artifacts
+bin/
+obj/
+TestResults/
+coverage/
+*.trx
+*.coverage
+*.coveragexml
+
+# Python & E2E artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# IDEs & OS
+.vs/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.DS_Store
+Thumbs.db
